@@ -187,12 +187,16 @@ See https://pdoc.dev/docs/pdoc/render_helpers.html#DefaultMacroExtension for an 
 {% defaultmacro function(fn) -%}
     {{ decorators(fn) }}
     {% if fn.name == "__init__" %}
+        {% set cls = module.get(fn.qualname.rsplit(".", 1)[0]) %}
+        {% set signature = fn.signature.from_callable(cls.obj) if cls and cls.obj.__text_signature__ else fn.signature_without_self %}
         <span class="name">{{ ".".join(fn.qualname.split(".")[:-1]) }}</span>
-        {{- fn.signature_without_self | format_signature(colon=False) | linkify }}
+        {{- signature | format_signature(colon=False) | linkify }}
     {% else %}
+        {# Read native method signatures from the extension. #}
+        {% set signature = fn.signature.from_callable(fn.obj) if fn.obj.__text_signature__ else fn.signature %}
         <span class="def">{{ fn.funcdef }}</span>
         <span class="name">{{ fn.name }}</span>
-        {{- fn.signature | format_signature(colon=True) | linkify }}
+        {{- signature | format_signature(colon=True) | linkify }}
     {% endif %}
 {% enddefaultmacro %}
 {% defaultmacro variable(var) -%}
@@ -265,9 +269,11 @@ See https://pdoc.dev/docs/pdoc/render_helpers.html#DefaultMacroExtension for an 
         true
     {% elif not include_undocumented and not doc.docstring and doc.kind != "module" %}
         {# hide members that are undocumented if include_undocumented has been toggled off. #}
-    {% elif doc.name == "__init__" and (doc.docstring or (doc.kind == "function" and doc.signature_without_self.parameters)) %}
-        {# show constructors that have a docstring or at least one extra argument #}
-        true
+    {% elif doc.name == "__init__" and doc.kind == "function" %}
+        {% set cls = module.get(doc.qualname.rsplit(".", 1)[0]) %}
+        {% if doc.docstring or doc.signature_without_self.parameters or (cls and cls.obj.__text_signature__) %}
+            true
+        {% endif %}
     {% elif doc.name == "__doc__" %}
         {# We don't want to document __doc__ itself, https://github.com/mitmproxy/pdoc/issues/235 #}
     {% elif doc.kind == "variable" and doc.is_typevar and not doc.docstring %}
