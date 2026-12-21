@@ -1,33 +1,62 @@
 import pickle
+from contextlib import nullcontext
 
 import pytest
 
 from fm_index import MultiFMIndex
 
-
-@pytest.fixture
-def multi_fm_index_empty():
-    return MultiFMIndex([])
-
-
-@pytest.fixture
-def multi_fm_index_empties():
-    return MultiFMIndex(["", "", ""])
+pytestmark = [
+    pytest.mark.parametrize("on_disk", [False, True], ids=["in_memory", "on_disk"]),
+    pytest.mark.parametrize(
+        "array_sampling_rate", [1, 16, 64], ids=lambda rate: f"sampling_rate_{rate}"
+    ),
+]
 
 
 @pytest.fixture
-def multi_fm_index_ucs1():
-    return MultiFMIndex(["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"])
+def multi_fm_index_empty(on_disk: bool, array_sampling_rate: int):
+    return MultiFMIndex([], on_disk=on_disk, array_sampling_rate=array_sampling_rate)
 
 
 @pytest.fixture
-def multi_fm_index_ucs2():
-    return MultiFMIndex(["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"])
+def multi_fm_index_empties(on_disk: bool, array_sampling_rate: int):
+    return MultiFMIndex(["", "", ""], on_disk=on_disk, array_sampling_rate=array_sampling_rate)
 
 
 @pytest.fixture
-def multi_fm_index_ucs4():
-    return MultiFMIndex(["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"])
+def multi_fm_index_ucs1(on_disk: bool, array_sampling_rate: int):
+    return MultiFMIndex(
+        ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"],
+        on_disk=on_disk,
+        array_sampling_rate=array_sampling_rate,
+    )
+
+
+@pytest.fixture
+def multi_fm_index_ucs2(on_disk: bool, array_sampling_rate: int):
+    return MultiFMIndex(
+        ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"],
+        on_disk=on_disk,
+        array_sampling_rate=array_sampling_rate,
+    )
+
+
+@pytest.fixture
+def multi_fm_index_ucs4(on_disk: bool, array_sampling_rate: int):
+    return MultiFMIndex(
+        ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"],
+        on_disk=on_disk,
+        array_sampling_rate=array_sampling_rate,
+    )
+
+
+@pytest.fixture
+def pickle_expectation(on_disk: bool):
+    if on_disk:
+        return pytest.raises(
+            TypeError, match="__reduce__ is not supported for on-disk MultiFMIndex"
+        )
+    return nullcontext()
 
 
 def test_len(
@@ -50,26 +79,27 @@ def test_str(
     multi_fm_index_ucs1,
     multi_fm_index_ucs2,
     multi_fm_index_ucs4,
+    on_disk,
 ):
     assert (
         str(multi_fm_index_empty)
-        == "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=False)"
+        == f"MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk={on_disk})"
     )
     assert (
         str(multi_fm_index_empties)
-        == "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=False)"
+        == f"MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk={on_disk})"
     )
     assert (
         str(multi_fm_index_ucs1)
-        == "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=False)"
+        == f"MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk={on_disk})"
     )
     assert (
         str(multi_fm_index_ucs2)
-        == "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=False)"
+        == f"MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk={on_disk})"
     )
     assert (
         str(multi_fm_index_ucs4)
-        == "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=False)"
+        == f"MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk={on_disk})"
     )
 
 
@@ -349,7 +379,7 @@ def test_endswith(
     assert multi_fm_index_ucs4.endswith("😀😃") == [2, 0]
 
 
-def test_large_texts():
+def test_large_texts(on_disk, array_sampling_rate):
     large_texts = [
         ("mississippi" + "にわにはにわにわとりがいる" + "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊") * 100,
         ("🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊" + "mississippi" + "にわにはにわにわとりがいる") * 100,
@@ -361,7 +391,9 @@ def test_large_texts():
         ("🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊" + "mississippi" + "にわにはにわにわとりがいる") * 100,
         ("にわにはにわにわとりがいる" + "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊" + "mississippi") * 100,
     ]
-    multi_fm_index_large = MultiFMIndex(large_texts)
+    multi_fm_index_large = MultiFMIndex(
+        large_texts, on_disk=on_disk, array_sampling_rate=array_sampling_rate
+    )
 
     for pattern in ["miss", "にわに", "🏰🐉🔥"]:
         for doc_id, count in multi_fm_index_large.count(pattern).items():
@@ -371,63 +403,67 @@ def test_large_texts():
                 assert large_texts[doc_id][offset : offset + len(pattern)] == pattern
 
 
-def test_pickle_empty():
-    multi_fm_index = MultiFMIndex([])
-    pickled = pickle.dumps(multi_fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_empty(multi_fm_index_empty, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(multi_fm_index_empty))
 
-    assert len(unpickled) == 0
-    assert unpickled.item() == []
-    assert str(unpickled) == "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=False)"
-
-
-def test_pickle_empties():
-    multi_fm_index = MultiFMIndex(["", "", ""])
-    pickled = pickle.dumps(multi_fm_index)
-    unpickled = pickle.loads(pickled)
-
-    assert len(unpickled) == 3
-    assert unpickled.item() == ["", "", ""]
-    assert str(unpickled) == "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=False)"
+        assert len(unpickled) == 0
+        assert unpickled.item() == []
+        assert (
+            str(unpickled)
+            == "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=False)"
+        )
 
 
-def test_pickle_ucs1():
-    multi_fm_index = MultiFMIndex(["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"])
-    pickled = pickle.dumps(multi_fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_empties(multi_fm_index_empties, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(multi_fm_index_empties))
 
-    assert len(unpickled) == 3
-    assert unpickled.item() == ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"]
-    assert (
-        str(unpickled) == "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=False)"
-    )
-    assert unpickled.count("abc") == {0: 4, 1: 3, 2: 3}
-    assert unpickled.locate("abc") == {0: [9, 6, 3, 0], 1: [10, 2, 5], 2: [8, 0, 5]}
+        assert len(unpickled) == 3
+        assert unpickled.item() == ["", "", ""]
+        assert (
+            str(unpickled)
+            == "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=False)"
+        )
 
 
-def test_pickle_ucs2():
-    multi_fm_index = MultiFMIndex(["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"])
-    pickled = pickle.dumps(multi_fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_ucs1(multi_fm_index_ucs1, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(multi_fm_index_ucs1))
 
-    assert len(unpickled) == 3
-    assert unpickled.item() == ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"]
-    assert (
-        str(unpickled) == "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=False)"
-    )
-    assert unpickled.count("あいう") == {0: 3, 1: 2, 2: 2}
-    assert unpickled.locate("あいう") == {0: [6, 3, 0], 1: [5, 2], 2: [5, 0]}
+        assert len(unpickled) == 3
+        assert unpickled.item() == ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"]
+        assert (
+            str(unpickled)
+            == "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=False)"
+        )
+        assert unpickled.count("abc") == {0: 4, 1: 3, 2: 3}
+        assert unpickled.locate("abc") == {0: [9, 6, 3, 0], 1: [10, 2, 5], 2: [8, 0, 5]}
 
 
-def test_pickle_ucs4():
-    multi_fm_index = MultiFMIndex(["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"])
-    pickled = pickle.dumps(multi_fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_ucs2(multi_fm_index_ucs2, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(multi_fm_index_ucs2))
 
-    assert len(unpickled) == 3
-    assert unpickled.item() == ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"]
-    assert (
-        str(unpickled) == "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=False)"
-    )
-    assert unpickled.count("😀😃😀") == {0: 2, 1: 1, 2: 1}
-    assert unpickled.locate("😀😃😀") == {0: [2, 0], 1: [2], 2: [0]}
+        assert len(unpickled) == 3
+        assert unpickled.item() == ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"]
+        assert (
+            str(unpickled)
+            == "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=False)"
+        )
+        assert unpickled.count("あいう") == {0: 3, 1: 2, 2: 2}
+        assert unpickled.locate("あいう") == {0: [6, 3, 0], 1: [5, 2], 2: [5, 0]}
+
+
+def test_pickle_ucs4(multi_fm_index_ucs4, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(multi_fm_index_ucs4))
+
+        assert len(unpickled) == 3
+        assert unpickled.item() == ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"]
+        assert (
+            str(unpickled)
+            == "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=False)"
+        )
+        assert unpickled.count("😀😃😀") == {0: 2, 1: 1, 2: 1}
+        assert unpickled.locate("😀😃😀") == {0: [2, 0], 1: [2], 2: [0]}

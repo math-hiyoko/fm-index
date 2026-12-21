@@ -173,8 +173,6 @@ are optimized using data-parallel execution.  </p>
 </code></pre>
 </div>
 
-<p><code>array_sampling_rate</code> is the positive interval between stored suffix-array entries.</p>
-
 <h3 id="serialization">Serialization</h3>
 
 <p>FMIndex supports Python's pickle protocol for efficient persistence:</p>
@@ -467,8 +465,6 @@ making multi-document search efficient in practice.</p>
 <span class="n">mfm</span> <span class="o">=</span> <span class="n">MultiFMIndex</span><span class="p">([</span><span class="s2">"abcabcabcabc"</span><span class="p">,</span> <span class="s2">"xxabcabcxxabc"</span><span class="p">,</span> <span class="s2">"abcababcabc"</span><span class="p">],</span> <span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>  <span class="c1"># in-memory</span>
 </code></pre>
 </div>
-
-<p><code>array_sampling_rate</code> is the positive interval between stored suffix-array entries.</p>
 
 <h3 id="serialization">Serialization</h3>
 
