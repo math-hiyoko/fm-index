@@ -27,7 +27,7 @@ pub(crate) struct DiskMultiFMIndex {
 }
 
 impl DiskMultiFMIndex {
-    pub(crate) fn new(data: Mmap) -> PyResult<Self> {
+    pub(crate) fn new(data: Mmap, array_sampling_rate: usize) -> PyResult<Self> {
         let data_slice = cast_slice::<u8, u32>(&data);
 
         let (suffix_idx_mmap, _) = disk_suffix_array(&data)?;
@@ -101,7 +101,7 @@ impl DiskMultiFMIndex {
                 .collect::<Vec<_>>(),
         );
 
-        let base_fm_index = DiskBaseFMIndex::new(data, suffix_idx_mmap)?;
+        let base_fm_index = DiskBaseFMIndex::new(data, suffix_idx_mmap, array_sampling_rate)?;
 
         Ok(DiskMultiFMIndex {
             base_fm_index,
@@ -174,7 +174,7 @@ mod tests {
         let mut data_mmap = MmapMut::map_anon(data.len() * std::mem::size_of::<u32>()).unwrap();
         let data_slice: &mut [u32] = cast_slice_mut(&mut data_mmap[..]);
         data_slice.copy_from_slice(&data[..]);
-        DiskMultiFMIndex::new(data_mmap.make_read_only().unwrap()).unwrap()
+        DiskMultiFMIndex::new(data_mmap.make_read_only().unwrap(), 4).unwrap()
     }
 
     #[test]

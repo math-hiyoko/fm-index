@@ -173,6 +173,8 @@ are optimized using data-parallel execution.  </p>
 </code></pre>
 </div>
 
+<p><code>array_sampling_rate</code> is the positive interval between stored suffix-array entries.</p>
+
 <h3 id="serialization">Serialization</h3>
 
 <p>FMIndex supports Python's pickle protocol for efficient persistence:</p>
@@ -195,7 +197,7 @@ are optimized using data-parallel execution.  </p>
                             <div id="FMIndex.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">FMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span></span>)</span>
+        <span class="name">FMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span>, </span><span class="param"><span class="n">array_sampling_rate</span><span class="o">=</span><span class="mi">16</span></span>)</span>
 
         
     </div>
@@ -466,6 +468,8 @@ making multi-document search efficient in practice.</p>
 </code></pre>
 </div>
 
+<p><code>array_sampling_rate</code> is the positive interval between stored suffix-array entries.</p>
+
 <h3 id="serialization">Serialization</h3>
 
 <p>MultiFMIndex supports Python's pickle protocol for efficient persistence:</p>
@@ -488,7 +492,7 @@ making multi-document search efficient in practice.</p>
                             <div id="MultiFMIndex.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MultiFMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span></span>)</span>
+        <span class="name">MultiFMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span>, </span><span class="param"><span class="n">array_sampling_rate</span><span class="o">=</span><span class="mi">16</span></span>)</span>
 
         
     </div>

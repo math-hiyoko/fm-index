@@ -13,9 +13,9 @@ pub(crate) struct DiskFMIndex {
 }
 
 impl DiskFMIndex {
-    pub(crate) fn new(data: Mmap) -> PyResult<Self> {
+    pub(crate) fn new(data: Mmap, array_sampling_rate: usize) -> PyResult<Self> {
         let (suffix_idx, _) = disk_suffix_array(&data)?;
-        let base_fm_index = DiskBaseFMIndex::new(data, suffix_idx)?;
+        let base_fm_index = DiskBaseFMIndex::new(data, suffix_idx, array_sampling_rate)?;
         Ok(Self { base_fm_index })
     }
 
@@ -57,7 +57,7 @@ mod tests {
         }
         data_slice[data.chars().count()] = 0; // null terminator
         let data_mmap = data_mmap.make_read_only().map_err(PyOSError::new_err)?;
-        DiskFMIndex::new(data_mmap)
+        DiskFMIndex::new(data_mmap, 4)
     }
 
     #[test]

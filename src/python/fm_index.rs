@@ -56,7 +56,7 @@ pub(super) enum FMIndexEnum {
 /// with open("index.pkl", "rb") as f:
 ///     fm = pickle.load(f)
 /// ```
-#[pyclass(name = "FMIndex", module = "fm_index", skip_from_py_object)]
+#[pyclass(name = "FMIndex", module = "fm_index")]
 pub(crate) struct PyFMIndex {
     inner: FMIndexEnum,
 }
@@ -65,8 +65,18 @@ pub(crate) struct PyFMIndex {
 impl PyFMIndex {
     /// Create a FM-Index from the given string.
     #[new]
-    #[pyo3(signature = (data, on_disk=false))]
-    fn new(py: Python<'_>, data: &Bound<'_, PyString>, on_disk: bool) -> PyResult<Self> {
+    #[pyo3(signature = (data, *, on_disk=false, array_sampling_rate=16))]
+    fn new(
+        py: Python<'_>,
+        data: &Bound<'_, PyString>,
+        on_disk: bool,
+        array_sampling_rate: usize,
+    ) -> PyResult<Self> {
+        if array_sampling_rate == 0 {
+            return Err(PyValueError::new_err(
+                "array_sampling_rate must be positive",
+            ));
+        }
         let data = data.extract::<String>()?;
         let inner = py.detach(move || match on_disk {
             true => {
@@ -87,6 +97,7 @@ impl PyFMIndex {
                     .map_err(PyRuntimeError::new_err)?;
                 PyResult::Ok(FMIndexEnum::OnDisk(sync::Arc::new(DiskFMIndex::new(
                     data_mmap,
+                    array_sampling_rate,
                 )?)))
             }
             false => {
@@ -95,7 +106,10 @@ impl PyFMIndex {
                     .map(|c| c as u32 + 1)
                     .chain(iter::once(0)) // null terminator
                     .collect::<Vec<_>>();
-                PyResult::Ok(FMIndexEnum::InMemory(sync::Arc::new(FMIndex::new(data)?)))
+                PyResult::Ok(FMIndexEnum::InMemory(sync::Arc::new(FMIndex::new(
+                    data,
+                    array_sampling_rate,
+                )?)))
             }
         })?;
         Ok(PyFMIndex { inner })
@@ -379,7 +393,7 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), false).unwrap();
+            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), false, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 0);
             assert_eq!(
@@ -423,7 +437,7 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), true).unwrap();
+            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), true, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 0);
             assert_eq!(
@@ -467,7 +481,8 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "mississippi"), false).unwrap();
+            let fm_index =
+                PyFMIndex::new(py, &PyString::new(py, "mississippi"), false, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 11);
             assert!(
@@ -569,7 +584,7 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "mississippi"), true).unwrap();
+            let fm_index = PyFMIndex::new(py, &PyString::new(py, "mississippi"), true, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 11);
             assert!(
@@ -671,9 +686,13 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "にわにはにわにわとりがいる"), false)
-                    .unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "にわにはにわにわとりがいる"),
+                false,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 13);
             assert_eq!(
@@ -770,8 +789,13 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "にわにはにわにわとりがいる"), true).unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "にわにはにわにわとりがいる"),
+                true,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 13);
             assert_eq!(
@@ -868,9 +892,13 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"), false)
-                    .unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"),
+                false,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 15);
             assert!(
@@ -969,8 +997,13 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"), true).unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"),
+                true,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 15);
             assert!(
@@ -1069,7 +1102,8 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), false).unwrap();
+            let fm_index =
+                PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), false, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 35);
             assert!(fm_index.__contains__(py, &PyString::new(py, "👨‍👩‍👧‍👦")).unwrap());
@@ -1117,7 +1151,8 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), true).unwrap();
+            let fm_index =
+                PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), true, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 35);
             assert!(fm_index.__contains__(py, &PyString::new(py, "👨‍👩‍👧‍👦")).unwrap());

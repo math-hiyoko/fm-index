@@ -57,7 +57,7 @@ pub(super) enum MultiFMIndexEnum {
 /// with open("index.pkl", "rb") as f:
 ///     mfm = pickle.load(f)
 /// ```
-#[pyclass(name = "MultiFMIndex", module = "fm_index", skip_from_py_object)]
+#[pyclass(name = "MultiFMIndex", module = "fm_index")]
 pub(crate) struct PyMultiFMIndex {
     inner: MultiFMIndexEnum,
 }
@@ -66,8 +66,18 @@ pub(crate) struct PyMultiFMIndex {
 impl PyMultiFMIndex {
     /// Create a MultiFMIndex from the given list of strings.
     #[new]
-    #[pyo3(signature = (data, on_disk=false))]
-    fn new(py: Python<'_>, data: &Bound<'_, PyAny>, on_disk: bool) -> PyResult<Self> {
+    #[pyo3(signature = (data, *, on_disk=false, array_sampling_rate=16))]
+    fn new(
+        py: Python<'_>,
+        data: &Bound<'_, PyAny>,
+        on_disk: bool,
+        array_sampling_rate: usize,
+    ) -> PyResult<Self> {
+        if array_sampling_rate == 0 {
+            return Err(PyValueError::new_err(
+                "array_sampling_rate must be positive",
+            ));
+        }
         let data = data
             .try_iter()?
             .map(|item| {
@@ -98,11 +108,14 @@ impl PyMultiFMIndex {
                 let data_slice: &mut [u32] = cast_slice_mut(&mut data_mmap);
                 data_slice.copy_from_slice(&data);
                 PyResult::Ok(MultiFMIndexEnum::OnDisk(sync::Arc::new(
-                    DiskMultiFMIndex::new(data_mmap.make_read_only().map_err(PyOSError::new_err)?)?,
+                    DiskMultiFMIndex::new(
+                        data_mmap.make_read_only().map_err(PyOSError::new_err)?,
+                        array_sampling_rate,
+                    )?,
                 )))
             }
             false => Ok(MultiFMIndexEnum::InMemory(sync::Arc::new(
-                MultiFMIndex::new(data)?,
+                MultiFMIndex::new(data, array_sampling_rate)?,
             ))),
         })?;
         Ok(PyMultiFMIndex { inner })
@@ -559,7 +572,7 @@ mod tests {
         Python::attach(|py| {
             let values = Vec::<String>::new();
             let pylist = PyList::new(py, &values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 0);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -713,7 +726,7 @@ mod tests {
         Python::attach(|py| {
             let values = Vec::<String>::new();
             let pylist = PyList::new(py, &values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 0);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -867,7 +880,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["", "", ""];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1025,7 +1038,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["", "", ""];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1183,7 +1196,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1448,7 +1461,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1713,7 +1726,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1970,7 +1983,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2227,7 +2240,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2484,7 +2497,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2741,7 +2754,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["👨‍👩‍👧‍👦👨‍👩‍👧‍👦", "xx👨‍👩‍👧‍👦xx", "👨‍👩‍👧‍👦👨‍👧"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2894,7 +2907,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["👨‍👩‍👧‍👦👨‍👩‍👧‍👦", "xx👨‍👩‍👧‍👦xx", "👨‍👩‍👧‍👦👨‍👧"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
