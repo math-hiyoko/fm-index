@@ -6,13 +6,13 @@ use rayon::prelude::*;
 
 use crate::utils::traits::{bit_vector::BitVectorTrait, wavelet_matrix::WaveletMatrixTrait};
 
-pub(crate) const ARRAY_SAMPLING_RATE: usize = 1 << 4;
-
 pub(crate) trait BaseFMIndexTrait: Sync {
     type BitVector: BitVectorTrait;
     type WaveletMatrix: WaveletMatrixTrait<u32, Self::BitVector>;
 
     fn len(&self) -> usize;
+
+    fn get_array_sampling_rate(&self) -> usize;
 
     fn get_zero_suffix_idx(&self) -> usize;
 
@@ -46,11 +46,11 @@ pub(crate) trait BaseFMIndexTrait: Sync {
     #[inline]
     fn suffix_idx(&self, mut index: usize) -> PyResult<usize> {
         let mut steps = 0usize;
-        while !index.is_multiple_of(ARRAY_SAMPLING_RATE) {
+        while !index.is_multiple_of(self.get_array_sampling_rate()) {
             index = self.lf_mapping(index)?;
             steps += 1;
         }
-        let mut idx = self.get_suffix_idx_sampled()[index / ARRAY_SAMPLING_RATE] + steps;
+        let mut idx = self.get_suffix_idx_sampled()[index / self.get_array_sampling_rate()] + steps;
         if idx >= self.len() {
             idx -= self.len();
         }

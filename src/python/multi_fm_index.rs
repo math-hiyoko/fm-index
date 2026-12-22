@@ -29,6 +29,12 @@ pub(super) enum MultiFMIndexEnum {
 /// making multi-document search efficient in practice.
 ///
 /// ### Construction
+///
+/// `array_sampling_rate` sets the interval between stored suffix-array entries
+/// and defaults to `16`. A larger interval uses less memory or disk space and
+/// can slow down `locate()` and `iter_locate()`. A smaller interval uses more
+/// space and can speed up those queries.
+///
 /// #### Time / Space Complexity
 /// - Time: `O(S + D log D)`
 /// - Space: `O(S + D log D)`
@@ -57,7 +63,7 @@ pub(super) enum MultiFMIndexEnum {
 /// with open("index.pkl", "rb") as f:
 ///     mfm = pickle.load(f)
 /// ```
-#[pyclass(name = "MultiFMIndex", module = "fm_index", skip_from_py_object)]
+#[pyclass(name = "MultiFMIndex", module = "fm_index")]
 pub(crate) struct PyMultiFMIndex {
     inner: MultiFMIndexEnum,
 }
@@ -66,8 +72,18 @@ pub(crate) struct PyMultiFMIndex {
 impl PyMultiFMIndex {
     /// Create a MultiFMIndex from the given list of strings.
     #[new]
-    #[pyo3(signature = (data, on_disk=false))]
-    fn new(py: Python<'_>, data: &Bound<'_, PyAny>, on_disk: bool) -> PyResult<Self> {
+    #[pyo3(signature = (data, *, on_disk=false, array_sampling_rate=16))]
+    fn new(
+        py: Python<'_>,
+        data: &Bound<'_, PyAny>,
+        on_disk: bool,
+        array_sampling_rate: usize,
+    ) -> PyResult<Self> {
+        if array_sampling_rate == 0 {
+            return Err(PyValueError::new_err(
+                "array_sampling_rate must be positive",
+            ));
+        }
         let data = data
             .try_iter()?
             .map(|item| {
@@ -98,11 +114,14 @@ impl PyMultiFMIndex {
                 let data_slice: &mut [u32] = cast_slice_mut(&mut data_mmap);
                 data_slice.copy_from_slice(&data);
                 PyResult::Ok(MultiFMIndexEnum::OnDisk(sync::Arc::new(
-                    DiskMultiFMIndex::new(data_mmap.make_read_only().map_err(PyOSError::new_err)?)?,
+                    DiskMultiFMIndex::new(
+                        data_mmap.make_read_only().map_err(PyOSError::new_err)?,
+                        array_sampling_rate,
+                    )?,
                 )))
             }
             false => Ok(MultiFMIndexEnum::InMemory(sync::Arc::new(
-                MultiFMIndex::new(data)?,
+                MultiFMIndex::new(data, array_sampling_rate)?,
             ))),
         })?;
         Ok(PyMultiFMIndex { inner })
@@ -126,34 +145,30 @@ impl PyMultiFMIndex {
     }
 
     fn __str__(&self, py: Python<'_>) -> PyResult<Py<PyString>> {
-        match &self.inner {
-            MultiFMIndexEnum::OnDisk(disk_multi_fm_index) => {
-                let (num_docs, total_num_chars, max_bit) = py.detach(|| {
-                    let num_docs = disk_multi_fm_index.get_num_docs();
-                    let total_num_chars = disk_multi_fm_index.total_num_chars();
-                    let max_bit = disk_multi_fm_index.max_bit();
-                    PyResult::Ok((num_docs, total_num_chars, max_bit))
-                })?;
-                let result = format!(
-                    "MultiFMIndex(num_docs={}, total_num_chars={}, max_bit={}, on_disk=True)",
-                    num_docs, total_num_chars, max_bit,
-                );
-                Ok(PyString::new(py, &result).into())
-            }
-            MultiFMIndexEnum::InMemory(multi_fm_index) => {
-                let (num_docs, total_num_chars, max_bit) = py.detach(|| {
-                    let num_docs = multi_fm_index.get_num_docs();
-                    let total_num_chars = multi_fm_index.total_num_chars();
-                    let max_bit = multi_fm_index.max_bit();
-                    PyResult::Ok((num_docs, total_num_chars, max_bit))
-                })?;
-                let result = format!(
-                    "MultiFMIndex(num_docs={}, total_num_chars={}, max_bit={}, on_disk=False)",
-                    num_docs, total_num_chars, max_bit,
-                );
-                Ok(PyString::new(py, &result).into())
-            }
-        }
+        let result = py.detach(|| {
+            let (num_docs, total_num_chars, max_bit, on_disk, array_sampling_rate) = match &self.inner
+            {
+                MultiFMIndexEnum::InMemory(index) => (
+                    index.get_num_docs(),
+                    index.total_num_chars(),
+                    index.max_bit(),
+                    "False",
+                    index.array_sampling_rate(),
+                ),
+                MultiFMIndexEnum::OnDisk(index) => (
+                    index.get_num_docs(),
+                    index.total_num_chars(),
+                    index.max_bit(),
+                    "True",
+                    index.array_sampling_rate(),
+                ),
+            };
+            format!(
+                "MultiFMIndex(num_docs={num_docs}, total_num_chars={total_num_chars}, max_bit={max_bit}, \
+                 on_disk={on_disk}, array_sampling_rate={array_sampling_rate})"
+            )
+        });
+        Ok(PyString::new(py, &result).into())
     }
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<Py<PyString>> {
@@ -559,7 +574,7 @@ mod tests {
         Python::attach(|py| {
             let values = Vec::<String>::new();
             let pylist = PyList::new(py, &values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 0);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -574,7 +589,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=False)",
+                "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=False, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -713,7 +728,7 @@ mod tests {
         Python::attach(|py| {
             let values = Vec::<String>::new();
             let pylist = PyList::new(py, &values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 0);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -728,7 +743,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=True)",
+                "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=True, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -867,7 +882,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["", "", ""];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -877,7 +892,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=False)",
+                "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=False, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -1025,7 +1040,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["", "", ""];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1035,7 +1050,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=True)",
+                "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=True, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -1183,7 +1198,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1193,7 +1208,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=False)",
+                "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=False, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -1448,7 +1463,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1458,7 +1473,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=True)",
+                "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=True, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -1713,7 +1728,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1723,7 +1738,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=False)",
+                "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=False, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -1970,7 +1985,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -1980,7 +1995,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=True)",
+                "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=True, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -2227,7 +2242,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2237,7 +2252,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=False)",
+                "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=False, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -2484,7 +2499,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2494,7 +2509,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=True)",
+                "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=True, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -2741,7 +2756,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["👨‍👩‍👧‍👦👨‍👩‍👧‍👦", "xx👨‍👩‍👧‍👦xx", "👨‍👩‍👧‍👦👨‍👧"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, false, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2751,7 +2766,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=35, max_bit=17, on_disk=False)",
+                "MultiFMIndex(num_docs=3, total_num_chars=35, max_bit=17, on_disk=False, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index
@@ -2894,7 +2909,7 @@ mod tests {
         Python::attach(|py| {
             let values = ["👨‍👩‍👧‍👦👨‍👩‍👧‍👦", "xx👨‍👩‍👧‍👦xx", "👨‍👩‍👧‍👦👨‍👧"];
             let pylist = PyList::new(py, values).unwrap();
-            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true).unwrap();
+            let multi_fm_index = PyMultiFMIndex::new(py, &pylist, true, 16).unwrap();
 
             assert_eq!(multi_fm_index.__len__(py), 3);
             assert!(multi_fm_index.__copy__(py).is_ok());
@@ -2904,7 +2919,7 @@ mod tests {
                     .unwrap()
                     .extract::<String>(py)
                     .unwrap(),
-                "MultiFMIndex(num_docs=3, total_num_chars=35, max_bit=17, on_disk=True)",
+                "MultiFMIndex(num_docs=3, total_num_chars=35, max_bit=17, on_disk=True, array_sampling_rate=16)",
             );
             assert_eq!(
                 multi_fm_index

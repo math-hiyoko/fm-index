@@ -5,13 +5,14 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    fm_index::traits::base_fm_index::{ARRAY_SAMPLING_RATE, BaseFMIndexTrait},
+    fm_index::traits::base_fm_index::BaseFMIndexTrait,
     utils::wavelet_matrix::{bit_vector::BitVector, wavelet_matrix::WaveletMatrix},
 };
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct BaseFMIndex {
     len: usize,
+    array_sampling_rate: usize,
     zero_suffix_idx: usize,
     suffix_idx_sampled: Vec<usize>,
     counts_less: collections::HashMap<u32, usize>,
@@ -19,7 +20,11 @@ pub(crate) struct BaseFMIndex {
 }
 
 impl BaseFMIndex {
-    pub(in crate::fm_index) fn new(data: Vec<u32>, suffix_idx: Vec<usize>) -> PyResult<Self> {
+    pub(in crate::fm_index) fn new(
+        data: Vec<u32>,
+        suffix_idx: Vec<usize>,
+        array_sampling_rate: usize,
+    ) -> PyResult<Self> {
         let len = data.len();
 
         let zero_suffix_idx = suffix_idx
@@ -28,7 +33,7 @@ impl BaseFMIndex {
             .unwrap_or(0usize);
         let suffix_idx_sampled = suffix_idx
             .iter()
-            .step_by(ARRAY_SAMPLING_RATE)
+            .step_by(array_sampling_rate)
             .copied()
             .collect::<Vec<_>>();
 
@@ -52,6 +57,7 @@ impl BaseFMIndex {
 
         Ok(BaseFMIndex {
             len,
+            array_sampling_rate,
             zero_suffix_idx,
             suffix_idx_sampled,
             counts_less,
@@ -66,6 +72,10 @@ impl BaseFMIndexTrait for BaseFMIndex {
 
     fn len(&self) -> usize {
         self.len
+    }
+
+    fn get_array_sampling_rate(&self) -> usize {
+        self.array_sampling_rate
     }
 
     fn get_zero_suffix_idx(&self) -> usize {
@@ -96,7 +106,7 @@ mod tests {
     fn test_base_fm_index_empty() {
         let data: Vec<u32> = vec![0];
         let suffix_idx = suffix_array(&data);
-        let fm_index = BaseFMIndex::new(data, suffix_idx.to_vec()).unwrap();
+        let fm_index = BaseFMIndex::new(data, suffix_idx.to_vec(), 1).unwrap();
 
         assert_eq!(fm_index.suffix_idx(0).unwrap(), 0);
         assert_eq!(fm_index.values().unwrap(), vec![0]);
@@ -111,7 +121,7 @@ mod tests {
             .chain(iter::once(0))
             .collect::<Vec<_>>();
         let suffix_idx = suffix_array(&data);
-        let fm_index = BaseFMIndex::new(data.to_vec(), suffix_idx.clone()).unwrap();
+        let fm_index = BaseFMIndex::new(data.to_vec(), suffix_idx.clone(), 4).unwrap();
 
         for (i, &suffix_idx) in suffix_idx.iter().enumerate().take(data.len()) {
             assert_eq!(fm_index.suffix_idx(i).unwrap(), suffix_idx);
@@ -133,7 +143,7 @@ mod tests {
             .chain(iter::once(0))
             .collect::<Vec<_>>();
         let suffix_idx = suffix_array(&data);
-        let fm_index = BaseFMIndex::new(data.clone(), suffix_idx.clone()).unwrap();
+        let fm_index = BaseFMIndex::new(data.clone(), suffix_idx.clone(), 8).unwrap();
 
         for (i, &suffix_idx) in suffix_idx.iter().enumerate() {
             assert_eq!(fm_index.suffix_idx(i).unwrap(), suffix_idx);

@@ -1,28 +1,47 @@
 import pickle
+from contextlib import nullcontext
 
 import pytest
 
 from fm_index import FMIndex
 
-
-@pytest.fixture
-def fm_index_empty():
-    return FMIndex("")
-
-
-@pytest.fixture
-def fm_index_ucs1():
-    return FMIndex("mississippi")
+pytestmark = [
+    pytest.mark.parametrize("on_disk", [False, True], ids=["in_memory", "on_disk"]),
+    pytest.mark.parametrize(
+        "array_sampling_rate", [1, 16, 64], ids=lambda rate: f"sampling_rate_{rate}"
+    ),
+]
 
 
 @pytest.fixture
-def fm_index_ucs2():
-    return FMIndex("にわにはにわにわとりがいる")
+def fm_index_empty(on_disk: bool, array_sampling_rate: int):
+    return FMIndex("", on_disk=on_disk, array_sampling_rate=array_sampling_rate)
 
 
 @pytest.fixture
-def fm_index_ucs4():
-    return FMIndex("🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊")
+def fm_index_ucs1(on_disk: bool, array_sampling_rate: int):
+    return FMIndex("mississippi", on_disk=on_disk, array_sampling_rate=array_sampling_rate)
+
+
+@pytest.fixture
+def fm_index_ucs2(on_disk: bool, array_sampling_rate: int):
+    return FMIndex(
+        "にわにはにわにわとりがいる", on_disk=on_disk, array_sampling_rate=array_sampling_rate
+    )
+
+
+@pytest.fixture
+def fm_index_ucs4(on_disk: bool, array_sampling_rate: int):
+    return FMIndex(
+        "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊", on_disk=on_disk, array_sampling_rate=array_sampling_rate
+    )
+
+
+@pytest.fixture
+def pickle_expectation(on_disk: bool):
+    if on_disk:
+        return pytest.raises(TypeError, match="__reduce__ is not supported for on-disk FMIndex")
+    return nullcontext()
 
 
 def test_len(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
@@ -32,11 +51,21 @@ def test_len(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
     assert len(fm_index_ucs4) == 15
 
 
-def test_str(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
-    assert str(fm_index_empty) == "FMIndex(len=0, max_bit=0, on_disk=False)"
-    assert str(fm_index_ucs1) == "FMIndex(len=11, max_bit=7, on_disk=False)"
-    assert str(fm_index_ucs2) == "FMIndex(len=13, max_bit=14, on_disk=False)"
-    assert str(fm_index_ucs4) == "FMIndex(len=15, max_bit=17, on_disk=False)"
+def test_str_and_repr(
+    fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4, on_disk, array_sampling_rate
+):
+    for index, length, max_bit in (
+        (fm_index_empty, 0, 0),
+        (fm_index_ucs1, 11, 7),
+        (fm_index_ucs2, 13, 14),
+        (fm_index_ucs4, 15, 17),
+    ):
+        expected = (
+            f"FMIndex(len={length}, max_bit={max_bit}, on_disk={on_disk}, "
+            f"array_sampling_rate={array_sampling_rate})"
+        )
+        assert str(index) == expected
+        assert repr(index) == expected
 
 
 def test_item(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
@@ -101,9 +130,9 @@ def test_endswith(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
     assert fm_index_ucs4.endswith("⚔️🐉🔥🌊") is True
 
 
-def test_large():
+def test_large(on_disk, array_sampling_rate):
     large_text = ("mississippi" + "にわにはにわにわとりがいる" + "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊") * 1000
-    fm_index_large = FMIndex(large_text)
+    fm_index_large = FMIndex(large_text, on_disk=on_disk, array_sampling_rate=array_sampling_rate)
 
     for pattern in ["miss", "にわに", "🏰🐉🔥"]:
         assert fm_index_large.count(pattern) == large_text.count(pattern)
@@ -111,49 +140,45 @@ def test_large():
             assert large_text[offset : offset + len(pattern)] == pattern
 
 
-def test_pickle_empty():
-    fm_index = FMIndex("")
-    pickled = pickle.dumps(fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_empty(fm_index_empty, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(fm_index_empty))
 
-    assert len(unpickled) == 0
-    assert unpickled.item() == ""
-    assert str(unpickled) == "FMIndex(len=0, max_bit=0, on_disk=False)"
-
-
-def test_pickle_ucs1():
-    fm_index = FMIndex("mississippi")
-    pickled = pickle.dumps(fm_index)
-    unpickled = pickle.loads(pickled)
-
-    assert len(unpickled) == 11
-    assert unpickled.item() == "mississippi"
-    assert str(unpickled) == "FMIndex(len=11, max_bit=7, on_disk=False)"
-    assert unpickled.count("issi") == 2
-    assert unpickled.locate("issi") == [4, 1]
-    assert unpickled.startswith("mis")
-    assert unpickled.endswith("ppi")
+        assert len(unpickled) == 0
+        assert unpickled.item() == ""
+        assert str(unpickled) == str(fm_index_empty)
 
 
-def test_pickle_ucs2():
-    fm_index = FMIndex("にわにはにわにわとりがいる")
-    pickled = pickle.dumps(fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_ucs1(fm_index_ucs1, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(fm_index_ucs1))
 
-    assert len(unpickled) == 13
-    assert unpickled.item() == "にわにはにわにわとりがいる"
-    assert str(unpickled) == "FMIndex(len=13, max_bit=14, on_disk=False)"
-    assert unpickled.count("にわ") == 3
-    assert unpickled.locate("にわ") == [6, 0, 4]
+        assert len(unpickled) == 11
+        assert unpickled.item() == "mississippi"
+        assert str(unpickled) == str(fm_index_ucs1)
+        assert unpickled.count("issi") == 2
+        assert unpickled.locate("issi") == [4, 1]
+        assert unpickled.startswith("mis")
+        assert unpickled.endswith("ppi")
 
 
-def test_pickle_ucs4():
-    fm_index = FMIndex("🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊")
-    pickled = pickle.dumps(fm_index)
-    unpickled = pickle.loads(pickled)
+def test_pickle_ucs2(fm_index_ucs2, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(fm_index_ucs2))
 
-    assert len(unpickled) == 15
-    assert unpickled.item() == "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"
-    assert str(unpickled) == "FMIndex(len=15, max_bit=17, on_disk=False)"
-    assert unpickled.count("🐉🔥🌊") == 3
-    assert unpickled.locate("🐉🔥🌊") == [12, 6, 1]
+        assert len(unpickled) == 13
+        assert unpickled.item() == "にわにはにわにわとりがいる"
+        assert str(unpickled) == str(fm_index_ucs2)
+        assert unpickled.count("にわ") == 3
+        assert unpickled.locate("にわ") == [6, 0, 4]
+
+
+def test_pickle_ucs4(fm_index_ucs4, pickle_expectation):
+    with pickle_expectation:
+        unpickled = pickle.loads(pickle.dumps(fm_index_ucs4))
+
+        assert len(unpickled) == 15
+        assert unpickled.item() == "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"
+        assert str(unpickled) == str(fm_index_ucs4)
+        assert unpickled.count("🐉🔥🌊") == 3
+        assert unpickled.locate("🐉🔥🌊") == [12, 6, 1]

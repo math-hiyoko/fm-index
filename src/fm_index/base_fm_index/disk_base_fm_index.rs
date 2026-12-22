@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use tempfile::tempfile;
 
 use crate::{
-    fm_index::traits::base_fm_index::{ARRAY_SAMPLING_RATE, BaseFMIndexTrait},
+    fm_index::traits::base_fm_index::BaseFMIndexTrait,
     utils::disk_wavelet_matrix::{
         disk_bit_vector::DiskBitVector, disk_wavelet_matrix::DiskWaveletMatrix,
     },
@@ -15,6 +15,7 @@ use crate::{
 
 pub(crate) struct DiskBaseFMIndex {
     len: usize,
+    array_sampling_rate: usize,
     zero_suffix_idx: usize,
     suffix_idx_sampled_mmap: Mmap,
     _suffix_idx_sampled_file: fs::File,
@@ -23,7 +24,11 @@ pub(crate) struct DiskBaseFMIndex {
 }
 
 impl DiskBaseFMIndex {
-    pub(in crate::fm_index) fn new(data: Mmap, suffix_idx: Mmap) -> PyResult<Self> {
+    pub(in crate::fm_index) fn new(
+        data: Mmap,
+        suffix_idx: Mmap,
+        array_sampling_rate: usize,
+    ) -> PyResult<Self> {
         let len = data.len() / mem::size_of::<u32>();
         let data_slice = cast_slice::<u8, u32>(&data);
         let suffix_idx = cast_slice::<u8, usize>(&suffix_idx);
@@ -36,7 +41,7 @@ impl DiskBaseFMIndex {
         let suffix_idx_sampled_file = tempfile().map_err(PyOSError::new_err)?;
         suffix_idx_sampled_file
             .set_len(
-                (suffix_idx.len().div_ceil(ARRAY_SAMPLING_RATE) * mem::size_of::<usize>()) as u64,
+                (suffix_idx.len().div_ceil(array_sampling_rate) * mem::size_of::<usize>()) as u64,
             )
             .map_err(PyOSError::new_err)?;
         #[allow(unsafe_code)]
@@ -46,7 +51,7 @@ impl DiskBaseFMIndex {
         suffix_idx_sampled_slice.copy_from_slice(
             &suffix_idx
                 .iter()
-                .step_by(ARRAY_SAMPLING_RATE)
+                .step_by(array_sampling_rate)
                 .copied()
                 .collect::<Vec<_>>(),
         );
@@ -84,6 +89,7 @@ impl DiskBaseFMIndex {
 
         Ok(Self {
             len,
+            array_sampling_rate,
             zero_suffix_idx,
             suffix_idx_sampled_mmap: suffix_idx_sampled
                 .make_read_only()
@@ -109,6 +115,7 @@ impl DiskBaseFMIndex {
 
         Ok(Self {
             len: self.len,
+            array_sampling_rate: self.array_sampling_rate,
             zero_suffix_idx: self.zero_suffix_idx,
             suffix_idx_sampled_mmap,
             _suffix_idx_sampled_file: suffix_idx_sampled_file,
@@ -124,6 +131,10 @@ impl BaseFMIndexTrait for DiskBaseFMIndex {
 
     fn len(&self) -> usize {
         self.len
+    }
+
+    fn get_array_sampling_rate(&self) -> usize {
+        self.array_sampling_rate
     }
 
     fn get_zero_suffix_idx(&self) -> usize {
@@ -164,7 +175,7 @@ mod tests {
 
         let (suffix_idx, _) = disk_suffix_array(&data_mmap).unwrap();
 
-        let fm_index = DiskBaseFMIndex::new(data_mmap, suffix_idx).unwrap();
+        let fm_index = DiskBaseFMIndex::new(data_mmap, suffix_idx, 1).unwrap();
 
         assert_eq!(fm_index.suffix_idx(0).unwrap(), 0);
         assert_eq!(fm_index.values().unwrap(), vec![0]);
@@ -186,7 +197,7 @@ mod tests {
         let data_mmap = data_mmap.make_read_only().unwrap();
 
         let (suffix_idx, _) = disk_suffix_array(&data_mmap).unwrap();
-        let fm_index = DiskBaseFMIndex::new(data_mmap, suffix_idx).unwrap();
+        let fm_index = DiskBaseFMIndex::new(data_mmap, suffix_idx, 4).unwrap();
 
         for (i, &suffix_idx) in suffix_array(&raw_data)
             .iter()
@@ -219,7 +230,7 @@ mod tests {
         let data_mmap = data_mmap.make_read_only().unwrap();
 
         let (suffix_idx, _) = disk_suffix_array(&data_mmap).unwrap();
-        let fm_index = DiskBaseFMIndex::new(data_mmap, suffix_idx).unwrap();
+        let fm_index = DiskBaseFMIndex::new(data_mmap, suffix_idx, 8).unwrap();
 
         for (i, &suffix_idx) in suffix_array(&raw_data)
             .iter()

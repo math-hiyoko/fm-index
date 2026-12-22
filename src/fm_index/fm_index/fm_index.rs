@@ -12,9 +12,9 @@ pub(crate) struct FMIndex {
 }
 
 impl FMIndex {
-    pub(crate) fn new(data: Vec<u32>) -> PyResult<Self> {
+    pub(crate) fn new(data: Vec<u32>, array_sampling_rate: usize) -> PyResult<Self> {
         let suffix_idx = suffix_array(&data);
-        let base_fm_index = BaseFMIndex::new(data, suffix_idx)?;
+        let base_fm_index = BaseFMIndex::new(data, suffix_idx, array_sampling_rate)?;
         Ok(FMIndex { base_fm_index })
     }
 }
@@ -41,7 +41,7 @@ mod tests {
             .map(|c| c as u32 + 1)
             .chain(iter::once(0))
             .collect();
-        FMIndex::new(data)
+        FMIndex::new(data, 4)
     }
 
     #[test]

@@ -20,7 +20,7 @@ pub(crate) struct MultiFMIndex {
 }
 
 impl MultiFMIndex {
-    pub(crate) fn new(data: Vec<u32>) -> PyResult<Self> {
+    pub(crate) fn new(data: Vec<u32>, array_sampling_rate: usize) -> PyResult<Self> {
         let suffix_idx = suffix_array(&data);
 
         let doc_id_of_index = {
@@ -55,7 +55,7 @@ impl MultiFMIndex {
             }))
             .collect::<Vec<_>>();
 
-        let base_fm_index = BaseFMIndex::new(data, suffix_idx)?;
+        let base_fm_index = BaseFMIndex::new(data, suffix_idx, array_sampling_rate)?;
 
         Ok(MultiFMIndex {
             base_fm_index,
@@ -102,7 +102,7 @@ mod tests {
             .iter()
             .flat_map(|doc| doc.chars().map(|c| c as u32 + 1).chain(iter::once(0)))
             .collect::<Vec<_>>();
-        MultiFMIndex::new(data).unwrap()
+        MultiFMIndex::new(data, 4).unwrap()
     }
 
     #[test]

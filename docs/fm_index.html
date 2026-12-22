@@ -153,6 +153,11 @@ are optimized using data-parallel execution.  </p>
 
 <h3 id="construction">Construction</h3>
 
+<p><code>array_sampling_rate</code> sets the interval between stored suffix-array entries
+and defaults to <code>16</code>. A larger interval uses less memory or disk space and
+can slow down <code><a href="#FMIndex.locate">locate()</a></code> and <code><a href="#FMIndex.iter_locate">iter_locate()</a></code>. A smaller interval uses more
+space and can speed up those queries.</p>
+
 <h4 id="time-space-complexity">Time / Space Complexity</h4>
 
 <ul>
@@ -195,7 +200,7 @@ are optimized using data-parallel execution.  </p>
                             <div id="FMIndex.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">FMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span></span>)</span>
+        <span class="name">FMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span>, </span><span class="param"><span class="n">array_sampling_rate</span><span class="o">=</span><span class="mi">16</span></span>)</span>
 
         
     </div>
@@ -445,6 +450,11 @@ making multi-document search efficient in practice.</p>
 
 <h3 id="construction">Construction</h3>
 
+<p><code>array_sampling_rate</code> sets the interval between stored suffix-array entries
+and defaults to <code>16</code>. A larger interval uses less memory or disk space and
+can slow down <code><a href="#MultiFMIndex.locate">locate()</a></code> and <code><a href="#MultiFMIndex.iter_locate">iter_locate()</a></code>. A smaller interval uses more
+space and can speed up those queries.</p>
+
 <h4 id="time-space-complexity">Time / Space Complexity</h4>
 
 <ul>
@@ -488,7 +498,7 @@ making multi-document search efficient in practice.</p>
                             <div id="MultiFMIndex.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">MultiFMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span></span>)</span>
+        <span class="name">MultiFMIndex</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">data</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">on_disk</span><span class="o">=</span><span class="kc">False</span>, </span><span class="param"><span class="n">array_sampling_rate</span><span class="o">=</span><span class="mi">16</span></span>)</span>
 
         
     </div>

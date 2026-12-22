@@ -30,15 +30,23 @@ def random_data(size: tuple[int, int], ucs: Literal["ucs1", "ucs2", "ucs4"]) -> 
 
 
 @pytest.fixture
-def random_multi_fm_index(random_data: list[str]) -> MultiFMIndex:
-    return MultiFMIndex(random_data)
+def random_multi_fm_index(
+    random_data: list[str], on_disk: bool, array_sampling_rate: int
+) -> MultiFMIndex:
+    return MultiFMIndex(random_data, on_disk=on_disk, array_sampling_rate=array_sampling_rate)
 
 
+@pytest.mark.parametrize("on_disk", [False, True], ids=["in_memory", "on_disk"])
+@pytest.mark.parametrize(
+    "array_sampling_rate", [1, 16, 64], ids=lambda rate: f"sampling_rate_{rate}"
+)
 @pytest.mark.parametrize("size", [(100, 100), (1000, 100), (100, 1000)])
 @pytest.mark.parametrize("ucs", ["ucs1", "ucs2", "ucs4"])
 class BenchMultiFMIndex:
-    def bench_multi_construction(self, benchmark, random_data):
-        benchmark(MultiFMIndex, random_data)
+    def bench_multi_construction(self, benchmark, random_data, on_disk, array_sampling_rate):
+        benchmark(
+            MultiFMIndex, random_data, on_disk=on_disk, array_sampling_rate=array_sampling_rate
+        )
 
     def bench_multi_item(self, benchmark, random_multi_fm_index):
         benchmark(random_multi_fm_index.item)

@@ -29,6 +29,12 @@ pub(super) enum FMIndexEnum {
 /// are optimized using data-parallel execution.  
 ///
 /// ### Construction
+///
+/// `array_sampling_rate` sets the interval between stored suffix-array entries
+/// and defaults to `16`. A larger interval uses less memory or disk space and
+/// can slow down `locate()` and `iter_locate()`. A smaller interval uses more
+/// space and can speed up those queries.
+///
 /// #### Time / Space Complexity
 /// - Time: `O(N)`
 /// - Space: `O(N)`
@@ -56,7 +62,7 @@ pub(super) enum FMIndexEnum {
 /// with open("index.pkl", "rb") as f:
 ///     fm = pickle.load(f)
 /// ```
-#[pyclass(name = "FMIndex", module = "fm_index", skip_from_py_object)]
+#[pyclass(name = "FMIndex", module = "fm_index")]
 pub(crate) struct PyFMIndex {
     inner: FMIndexEnum,
 }
@@ -65,8 +71,18 @@ pub(crate) struct PyFMIndex {
 impl PyFMIndex {
     /// Create a FM-Index from the given string.
     #[new]
-    #[pyo3(signature = (data, on_disk=false))]
-    fn new(py: Python<'_>, data: &Bound<'_, PyString>, on_disk: bool) -> PyResult<Self> {
+    #[pyo3(signature = (data, *, on_disk=false, array_sampling_rate=16))]
+    fn new(
+        py: Python<'_>,
+        data: &Bound<'_, PyString>,
+        on_disk: bool,
+        array_sampling_rate: usize,
+    ) -> PyResult<Self> {
+        if array_sampling_rate == 0 {
+            return Err(PyValueError::new_err(
+                "array_sampling_rate must be positive",
+            ));
+        }
         let data = data.extract::<String>()?;
         let inner = py.detach(move || match on_disk {
             true => {
@@ -87,6 +103,7 @@ impl PyFMIndex {
                     .map_err(PyRuntimeError::new_err)?;
                 PyResult::Ok(FMIndexEnum::OnDisk(sync::Arc::new(DiskFMIndex::new(
                     data_mmap,
+                    array_sampling_rate,
                 )?)))
             }
             false => {
@@ -95,7 +112,10 @@ impl PyFMIndex {
                     .map(|c| c as u32 + 1)
                     .chain(iter::once(0)) // null terminator
                     .collect::<Vec<_>>();
-                PyResult::Ok(FMIndexEnum::InMemory(sync::Arc::new(FMIndex::new(data)?)))
+                PyResult::Ok(FMIndexEnum::InMemory(sync::Arc::new(FMIndex::new(
+                    data,
+                    array_sampling_rate,
+                )?)))
             }
         })?;
         Ok(PyFMIndex { inner })
@@ -117,17 +137,24 @@ impl PyFMIndex {
     }
 
     fn __str__(&self, py: Python<'_>) -> Py<PyString> {
-        let result = py.detach(|| match &self.inner {
-            FMIndexEnum::InMemory(fm_index) => {
-                let len = fm_index.len();
-                let max_bit = fm_index.max_bit();
-                format!("FMIndex(len={}, max_bit={}, on_disk=False)", len, max_bit)
-            }
-            FMIndexEnum::OnDisk(disk_fm_index) => {
-                let len = disk_fm_index.len();
-                let max_bit = disk_fm_index.max_bit();
-                format!("FMIndex(len={}, max_bit={}, on_disk=True)", len, max_bit)
-            }
+        let result = py.detach(|| {
+            let (len, max_bit, on_disk, array_sampling_rate) = match &self.inner {
+                FMIndexEnum::InMemory(index) => (
+                    index.len(),
+                    index.max_bit(),
+                    "False",
+                    index.array_sampling_rate(),
+                ),
+                FMIndexEnum::OnDisk(index) => (
+                    index.len(),
+                    index.max_bit(),
+                    "True",
+                    index.array_sampling_rate(),
+                ),
+            };
+            format!(
+                "FMIndex(len={len}, max_bit={max_bit}, on_disk={on_disk}, array_sampling_rate={array_sampling_rate})"
+            )
         });
         PyString::new(py, &result).into()
     }
@@ -379,12 +406,12 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), false).unwrap();
+            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), false, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 0);
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=0, max_bit=0, on_disk=False)"
+                "FMIndex(len=0, max_bit=0, on_disk=False, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -423,12 +450,12 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), true).unwrap();
+            let fm_index = PyFMIndex::new(py, &PyString::new(py, ""), true, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 0);
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=0, max_bit=0, on_disk=True)"
+                "FMIndex(len=0, max_bit=0, on_disk=True, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -467,7 +494,8 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "mississippi"), false).unwrap();
+            let fm_index =
+                PyFMIndex::new(py, &PyString::new(py, "mississippi"), false, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 11);
             assert!(
@@ -487,7 +515,7 @@ mod tests {
             );
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=11, max_bit=7, on_disk=False)"
+                "FMIndex(len=11, max_bit=7, on_disk=False, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -569,7 +597,7 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "mississippi"), true).unwrap();
+            let fm_index = PyFMIndex::new(py, &PyString::new(py, "mississippi"), true, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 11);
             assert!(
@@ -589,7 +617,7 @@ mod tests {
             );
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=11, max_bit=7, on_disk=True)"
+                "FMIndex(len=11, max_bit=7, on_disk=True, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -671,14 +699,18 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "にわにはにわにわとりがいる"), false)
-                    .unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "にわにはにわにわとりがいる"),
+                false,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 13);
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=13, max_bit=14, on_disk=False)"
+                "FMIndex(len=13, max_bit=14, on_disk=False, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert!(
@@ -770,13 +802,18 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "にわにはにわにわとりがいる"), true).unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "にわにはにわにわとりがいる"),
+                true,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 13);
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=13, max_bit=14, on_disk=True)"
+                "FMIndex(len=13, max_bit=14, on_disk=True, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert!(
@@ -868,9 +905,13 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"), false)
-                    .unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"),
+                false,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 15);
             assert!(
@@ -890,7 +931,7 @@ mod tests {
             );
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=15, max_bit=17, on_disk=False)"
+                "FMIndex(len=15, max_bit=17, on_disk=False, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -969,8 +1010,13 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index =
-                PyFMIndex::new(py, &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"), true).unwrap();
+            let fm_index = PyFMIndex::new(
+                py,
+                &PyString::new(py, "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"),
+                true,
+                16,
+            )
+            .unwrap();
 
             assert_eq!(fm_index.__len__(py), 15);
             assert!(
@@ -990,7 +1036,7 @@ mod tests {
             );
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=15, max_bit=17, on_disk=True)"
+                "FMIndex(len=15, max_bit=17, on_disk=True, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -1069,13 +1115,14 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), false).unwrap();
+            let fm_index =
+                PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), false, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 35);
             assert!(fm_index.__contains__(py, &PyString::new(py, "👨‍👩‍👧‍👦")).unwrap());
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=35, max_bit=17, on_disk=False)"
+                "FMIndex(len=35, max_bit=17, on_disk=False, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
@@ -1117,13 +1164,14 @@ mod tests {
         Python::initialize();
 
         Python::attach(|py| {
-            let fm_index = PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), true).unwrap();
+            let fm_index =
+                PyFMIndex::new(py, &PyString::new(py, "👨‍👩‍👧‍👦👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦xx👨‍👩‍👧‍👦👨‍👧"), true, 16).unwrap();
 
             assert_eq!(fm_index.__len__(py), 35);
             assert!(fm_index.__contains__(py, &PyString::new(py, "👨‍👩‍👧‍👦")).unwrap());
             assert_eq!(
                 fm_index.__repr__(py).extract::<String>(py).unwrap(),
-                "FMIndex(len=35, max_bit=17, on_disk=True)"
+                "FMIndex(len=35, max_bit=17, on_disk=True, array_sampling_rate=16)"
             );
             assert!(fm_index.__copy__(py).is_ok());
             assert_eq!(
