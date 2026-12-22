@@ -73,34 +73,28 @@ def test_len(
     assert len(multi_fm_index_ucs4) == 3
 
 
-def test_str(
+def test_str_and_repr(
     multi_fm_index_empty,
     multi_fm_index_empties,
     multi_fm_index_ucs1,
     multi_fm_index_ucs2,
     multi_fm_index_ucs4,
     on_disk,
+    array_sampling_rate,
 ):
-    assert (
-        str(multi_fm_index_empty)
-        == f"MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk={on_disk})"
-    )
-    assert (
-        str(multi_fm_index_empties)
-        == f"MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk={on_disk})"
-    )
-    assert (
-        str(multi_fm_index_ucs1)
-        == f"MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk={on_disk})"
-    )
-    assert (
-        str(multi_fm_index_ucs2)
-        == f"MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk={on_disk})"
-    )
-    assert (
-        str(multi_fm_index_ucs4)
-        == f"MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk={on_disk})"
-    )
+    for index, num_docs, total_num_chars, max_bit in (
+        (multi_fm_index_empty, 0, 0, 0),
+        (multi_fm_index_empties, 3, 0, 0),
+        (multi_fm_index_ucs1, 3, 36, 7),
+        (multi_fm_index_ucs2, 3, 27, 14),
+        (multi_fm_index_ucs4, 3, 19, 17),
+    ):
+        expected = (
+            f"MultiFMIndex(num_docs={num_docs}, total_num_chars={total_num_chars}, "
+            f"max_bit={max_bit}, on_disk={on_disk}, array_sampling_rate={array_sampling_rate})"
+        )
+        assert str(index) == expected
+        assert repr(index) == expected
 
 
 def test_item(
@@ -409,10 +403,7 @@ def test_pickle_empty(multi_fm_index_empty, pickle_expectation):
 
         assert len(unpickled) == 0
         assert unpickled.item() == []
-        assert (
-            str(unpickled)
-            == "MultiFMIndex(num_docs=0, total_num_chars=0, max_bit=0, on_disk=False)"
-        )
+        assert str(unpickled) == str(multi_fm_index_empty)
 
 
 def test_pickle_empties(multi_fm_index_empties, pickle_expectation):
@@ -421,10 +412,7 @@ def test_pickle_empties(multi_fm_index_empties, pickle_expectation):
 
         assert len(unpickled) == 3
         assert unpickled.item() == ["", "", ""]
-        assert (
-            str(unpickled)
-            == "MultiFMIndex(num_docs=3, total_num_chars=0, max_bit=0, on_disk=False)"
-        )
+        assert str(unpickled) == str(multi_fm_index_empties)
 
 
 def test_pickle_ucs1(multi_fm_index_ucs1, pickle_expectation):
@@ -433,10 +421,7 @@ def test_pickle_ucs1(multi_fm_index_ucs1, pickle_expectation):
 
         assert len(unpickled) == 3
         assert unpickled.item() == ["abcabcabcabc", "xxabcabcxxabc", "abcababcabc"]
-        assert (
-            str(unpickled)
-            == "MultiFMIndex(num_docs=3, total_num_chars=36, max_bit=7, on_disk=False)"
-        )
+        assert str(unpickled) == str(multi_fm_index_ucs1)
         assert unpickled.count("abc") == {0: 4, 1: 3, 2: 3}
         assert unpickled.locate("abc") == {0: [9, 6, 3, 0], 1: [10, 2, 5], 2: [8, 0, 5]}
 
@@ -447,10 +432,7 @@ def test_pickle_ucs2(multi_fm_index_ucs2, pickle_expectation):
 
         assert len(unpickled) == 3
         assert unpickled.item() == ["あいうあいうあいう", "xxあいうあいうxx", "あいうあいあいう"]
-        assert (
-            str(unpickled)
-            == "MultiFMIndex(num_docs=3, total_num_chars=27, max_bit=14, on_disk=False)"
-        )
+        assert str(unpickled) == str(multi_fm_index_ucs2)
         assert unpickled.count("あいう") == {0: 3, 1: 2, 2: 2}
         assert unpickled.locate("あいう") == {0: [6, 3, 0], 1: [5, 2], 2: [5, 0]}
 
@@ -461,9 +443,6 @@ def test_pickle_ucs4(multi_fm_index_ucs4, pickle_expectation):
 
         assert len(unpickled) == 3
         assert unpickled.item() == ["😀😃😀😃😀😃", "xx😀😃😀😃xx", "😀😃😀😀😃"]
-        assert (
-            str(unpickled)
-            == "MultiFMIndex(num_docs=3, total_num_chars=19, max_bit=17, on_disk=False)"
-        )
+        assert str(unpickled) == str(multi_fm_index_ucs4)
         assert unpickled.count("😀😃😀") == {0: 2, 1: 1, 2: 1}
         assert unpickled.locate("😀😃😀") == {0: [2, 0], 1: [2], 2: [0]}

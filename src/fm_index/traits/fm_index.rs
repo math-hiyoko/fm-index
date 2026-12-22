@@ -25,6 +25,10 @@ where
             .max_bit()
     }
 
+    fn array_sampling_rate(&self) -> usize {
+        self.get_base_fm_index().get_array_sampling_rate()
+    }
+
     fn value(&self) -> PyResult<String> {
         let values = self
             .get_base_fm_index()

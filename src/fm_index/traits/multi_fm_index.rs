@@ -35,6 +35,10 @@ where
             .max_bit()
     }
 
+    fn array_sampling_rate(&self) -> usize {
+        self.get_base_fm_index().get_array_sampling_rate()
+    }
+
     fn values(&self) -> PyResult<Vec<String>> {
         let mut values = self
             .get_base_fm_index()

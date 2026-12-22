@@ -51,11 +51,21 @@ def test_len(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
     assert len(fm_index_ucs4) == 15
 
 
-def test_str(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4, on_disk):
-    assert str(fm_index_empty) == f"FMIndex(len=0, max_bit=0, on_disk={on_disk})"
-    assert str(fm_index_ucs1) == f"FMIndex(len=11, max_bit=7, on_disk={on_disk})"
-    assert str(fm_index_ucs2) == f"FMIndex(len=13, max_bit=14, on_disk={on_disk})"
-    assert str(fm_index_ucs4) == f"FMIndex(len=15, max_bit=17, on_disk={on_disk})"
+def test_str_and_repr(
+    fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4, on_disk, array_sampling_rate
+):
+    for index, length, max_bit in (
+        (fm_index_empty, 0, 0),
+        (fm_index_ucs1, 11, 7),
+        (fm_index_ucs2, 13, 14),
+        (fm_index_ucs4, 15, 17),
+    ):
+        expected = (
+            f"FMIndex(len={length}, max_bit={max_bit}, on_disk={on_disk}, "
+            f"array_sampling_rate={array_sampling_rate})"
+        )
+        assert str(index) == expected
+        assert repr(index) == expected
 
 
 def test_item(fm_index_empty, fm_index_ucs1, fm_index_ucs2, fm_index_ucs4):
@@ -136,7 +146,7 @@ def test_pickle_empty(fm_index_empty, pickle_expectation):
 
         assert len(unpickled) == 0
         assert unpickled.item() == ""
-        assert str(unpickled) == "FMIndex(len=0, max_bit=0, on_disk=False)"
+        assert str(unpickled) == str(fm_index_empty)
 
 
 def test_pickle_ucs1(fm_index_ucs1, pickle_expectation):
@@ -145,7 +155,7 @@ def test_pickle_ucs1(fm_index_ucs1, pickle_expectation):
 
         assert len(unpickled) == 11
         assert unpickled.item() == "mississippi"
-        assert str(unpickled) == "FMIndex(len=11, max_bit=7, on_disk=False)"
+        assert str(unpickled) == str(fm_index_ucs1)
         assert unpickled.count("issi") == 2
         assert unpickled.locate("issi") == [4, 1]
         assert unpickled.startswith("mis")
@@ -158,7 +168,7 @@ def test_pickle_ucs2(fm_index_ucs2, pickle_expectation):
 
         assert len(unpickled) == 13
         assert unpickled.item() == "にわにはにわにわとりがいる"
-        assert str(unpickled) == "FMIndex(len=13, max_bit=14, on_disk=False)"
+        assert str(unpickled) == str(fm_index_ucs2)
         assert unpickled.count("にわ") == 3
         assert unpickled.locate("にわ") == [6, 0, 4]
 
@@ -169,6 +179,6 @@ def test_pickle_ucs4(fm_index_ucs4, pickle_expectation):
 
         assert len(unpickled) == 15
         assert unpickled.item() == "🏰🐉🔥🌊🏰 🐉🔥🌊 ⚔️🐉🔥🌊"
-        assert str(unpickled) == "FMIndex(len=15, max_bit=17, on_disk=False)"
+        assert str(unpickled) == str(fm_index_ucs4)
         assert unpickled.count("🐉🔥🌊") == 3
         assert unpickled.locate("🐉🔥🌊") == [12, 6, 1]

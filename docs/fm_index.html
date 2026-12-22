@@ -153,6 +153,11 @@ are optimized using data-parallel execution.  </p>
 
 <h3 id="construction">Construction</h3>
 
+<p><code>array_sampling_rate</code> sets the interval between stored suffix-array entries
+and defaults to <code>16</code>. A larger interval uses less memory or disk space and
+can slow down <code><a href="#FMIndex.locate">locate()</a></code> and <code><a href="#FMIndex.iter_locate">iter_locate()</a></code>. A smaller interval uses more
+space and can speed up those queries.</p>
+
 <h4 id="time-space-complexity">Time / Space Complexity</h4>
 
 <ul>
@@ -444,6 +449,11 @@ Query processing across documents is internally parallelized where applicable,
 making multi-document search efficient in practice.</p>
 
 <h3 id="construction">Construction</h3>
+
+<p><code>array_sampling_rate</code> sets the interval between stored suffix-array entries
+and defaults to <code>16</code>. A larger interval uses less memory or disk space and
+can slow down <code><a href="#MultiFMIndex.locate">locate()</a></code> and <code><a href="#MultiFMIndex.iter_locate">iter_locate()</a></code>. A smaller interval uses more
+space and can speed up those queries.</p>
 
 <h4 id="time-space-complexity">Time / Space Complexity</h4>
 
